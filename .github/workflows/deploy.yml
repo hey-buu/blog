@@ -1,0 +1,101 @@
+name: Build and Deploy Buu Blog
+
+on:
+  push:
+    branches:
+      - main
+
+  repository_dispatch:
+    types:
+      - journey_updated
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Public Repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Private Repository
+        uses: actions/checkout@v4
+        with:
+          repository: hey-buu/buu-journey
+          token: ${{ secrets.BUU_JOURNEY_BLOGS_TOKEN }}
+          path: .tmp/buu-journey
+
+      - name: Sync Blog Content
+        run: |
+          sync_categories() {
+            source_dir="$1"
+            target_dir="$2"
+            mkdir -p "$target_dir"
+
+            shopt -s nullglob
+            for category_dir in "$source_dir"/*/; do
+              category="${category_dir%/}"
+              category="${category##*/}"
+              rsync -a --delete "$source_dir/$category/" "$target_dir/$category/"
+            done
+          }
+
+          sync_locales() {
+            source_root="$1"
+            shopt -s nullglob
+
+            for locale_dir in "$source_root"/*/; do
+              locale="${locale_dir%/}"
+              locale="${locale##*/}"
+              target_dir="docs/$locale"
+
+              if [ "$locale" = "zh-CN" ]; then
+                target_dir="docs"
+              fi
+
+              sync_categories "$locale_dir" "$target_dir"
+            done
+          }
+
+          sync_locales .tmp/buu-journey/chapters/content/blogs
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build VitePress
+        run: npm run docs:build
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .vitepress/dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    needs: build
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,59 @@
+name: Cleanup Inactive Deployments
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview without deleting'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  deployments: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Cleanup inactive deployments
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Repository: $REPO"
+          echo "Dry run: $DRY_RUN"
+
+          deployments=$(gh api --paginate \
+            "repos/$REPO/deployments?per_page=100" \
+            --jq '.[].id')
+
+          while read -r deployment_id; do
+            [[ -z "$deployment_id" ]] && continue
+
+            state=$(gh api \
+              "repos/$REPO/deployments/$deployment_id/statuses?per_page=1" \
+              --jq '.[0].state // "unknown"')
+
+            case "$state" in
+              success|in_progress|queued|pending)
+                echo "Keeping: $deployment_id ($state)"
+                ;;
+              *)
+                echo "Deleting: $deployment_id ($state)"
+
+                if [[ "$DRY_RUN" != "true" ]]; then
+                  gh api --method DELETE \
+                    "repos/$REPO/deployments/$deployment_id"
+                fi
+                ;;
+            esac
+
+          done <<< "$deployments"
+
+          echo "Cleanup completed."
