@@ -2,83 +2,29 @@
 import { withBase } from 'vitepress'
 import { useBlogCategories } from '../composables/useBlogCategories'
 
-const { isHomePage, messages, sortedCategories, formatDate } = useBlogCategories()
+const { recentPosts, formatDate } = useBlogCategories()
 </script>
 
 <template>
-  <div
-    v-if="isHomePage"
-    id="blog-categories"
-    class="blog-categories"
-  >
-    <div
-      v-if="sortedCategories.length === 0"
-      class="coming-soon"
-    >
-      <span class="coming-soon-label">
-        COMING SOON
-      </span>
-
-      <h2>{{ messages.title }}</h2>
-      <p>{{ messages.description }}</p>
-    </div>
-
-    <section
-      v-for="category in sortedCategories"
-      :key="category.slug"
-      class="category-section"
-    >
-      <header class="category-header">
-        <div>
-          <h2>{{ category.title }}</h2>
-          <p v-if="category.description">
-            {{ category.description }}
-          </p>
-        </div>
-
-        <span class="post-count">
-          {{ messages.postCount(category.posts.length) }}
-        </span>
-      </header>
-
-      <div class="post-grid">
-        <article
-          v-for="post in category.posts"
-          :key="post.url"
-          class="post-card"
-        >
-          <a
-            :href="withBase(post.url)"
-            class="post-link"
-          >
-            <img
-              v-if="post.cover"
-              :src="withBase(post.cover)"
-              :alt="post.title"
-              class="post-cover"
-              loading="lazy"
-            />
-
-            <div class="post-content">
-              <time
-                v-if="post.date"
-                :datetime="post.date.split('T')[0]"
-              >
-                {{ formatDate(post.date) }}
-              </time>
-              <h3>{{ post.title }}</h3>
-              <p v-if="post.description">
-                {{ post.description }}
-              </p>
-              <span class="read-more">
-                {{ messages.readMore }}
-              </span>
-            </div>
-          </a>
-        </article>
-      </div>
+  <div id="recent-posts" class="blog-home">
+    <section>
+      <h2>近期更新</h2>
+      <ol class="recent-list">
+        <li v-for="post in recentPosts" :key="post.url">
+          <a :href="withBase(post.url)">{{ post.title }}</a>
+          <time v-if="post.date">{{ formatDate(post.date) }}</time>
+        </li>
+      </ol>
     </section>
   </div>
 </template>
 
-<style scoped src="./BlogCategories.css"></style>
+<style scoped>
+.blog-home { display: grid; gap: 48px; margin-top: 48px; }
+.blog-home h2 { margin-bottom: 20px; }
+time { color: var(--vp-c-text-2); font-size: 14px; }
+.recent-list { padding: 0; list-style: none; }
+.recent-list li { display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--vp-c-divider); }
+.recent-list a { color: var(--vp-c-text-1); font-weight: 500; }
+@media (max-width: 640px) { .recent-list li { flex-direction: column; gap: 4px; } }
+</style>

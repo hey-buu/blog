@@ -2,11 +2,8 @@ import { createContentLoader } from 'vitepress'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { parse } from 'yaml'
-import { resolveLocaleRoute } from './utils/localeRoutes'
 
-type BlogLocale = string
-
-interface BlogPost {
+export interface BlogPost {
   url: string
   title: string
   description: string
@@ -14,160 +11,59 @@ interface BlogPost {
   cover: string | null
 }
 
-interface CategoryMetadata {
-  title?: string
-  description?: string
-}
-
-interface BlogCategory {
+export interface BlogCategory {
   slug: string
   title: string
   description: string
   posts: BlogPost[]
 }
 
-const contentLoader = createContentLoader('**/*.md')
-
-function getConfiguredLocaleKeys(): string[] {
-  const vitePressConfig = (globalThis as typeof globalThis & {
-    VITEPRESS_CONFIG?: {
-      site?: { locales?: Record<string, unknown> }
-    }
-  }).VITEPRESS_CONFIG
-
-  return Object.keys(vitePressConfig?.site?.locales ?? { root: {} })
-}
-
-function getDateTimestamp(date: string | null): number {
-  const timestamp = date ? Date.parse(date) : 0
-  return Number.isFinite(timestamp) ? timestamp : 0
-}
-
-async function getCategoryMetadata(
-  category: string,
-  locale: BlogLocale
-): Promise<CategoryMetadata> {
-  const localeDirectory = locale === 'root' ? [] : [locale]
-  const filePath = resolve(
-    process.cwd(),
-    'docs',
-    ...localeDirectory,
-    category,
-    '_category.yml'
-  )
-
-  try {
-    const content: unknown = parse(await readFile(filePath, 'utf-8'))
-
-    if (typeof content !== 'object' || content === null || Array.isArray(content)) {
-      return {}
-    }
-
-    const metadata = content as Record<string, unknown>
-
-    return {
-      title: typeof metadata.title === 'string' ? metadata.title : undefined,
-      description:
-        typeof metadata.description === 'string'
-          ? metadata.description
-          : undefined
-    }
-  } catch {
-    return {}
-  }
-}
-
-function toStringOr(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function toDateString(value: unknown): string | null {
-  if (value == null || value === '') return null
-  if (value instanceof Date) return value.toISOString()
-  return String(value)
-}
-
-interface BlogRoute {
-  locale: BlogLocale
-  category: string
-}
-
-function parseBlogRoute(url: string, localeKeys: string[]): BlogRoute | null {
-  const route = resolveLocaleRoute(url, localeKeys)
-  const routePath = route.relativePath
-    .replace(/\.html$/, '')
-    .replace(/\/$/, '')
-  const segments = routePath.split('/').filter(Boolean)
-
-  // Blog posts have both a category and a post path. This excludes locale
-  // homepages and pages such as /about and /en/about.
-  if (segments.length < 2) return null
-
-  return {
-    locale: route.localeKey,
-    category: segments[0]
-  }
-}
-
-export default {
-  async load(): Promise<Record<string, BlogCategory[]>> {
-    const pages = await contentLoader.load()
-    const localeKeys = getConfiguredLocaleKeys()
-    const postsByLocale = Object.fromEntries(
-      localeKeys.map(locale => [locale, new Map<string, BlogPost[]>()])
-    ) as Record<BlogLocale, Map<string, BlogPost[]>>
-
+const contentLoader = createContentLoader('**/*.md', {
+  async transform(pages) {
+    const groups = new Map<string, BlogPost[]>()
     for (const page of pages) {
-      const route = parseBlogRoute(page.url, localeKeys)
-      if (!route || page.frontmatter.draft === true) continue
-
-      const postsByCategory = postsByLocale[route.locale]
-      const posts = postsByCategory.get(route.category) ?? []
-
+      const path = page.url.replace(/\.html$/, '').replace(/\/$/, '')
+      const segments = path.split('/').filter(Boolean)
+      if (segments.length < 2 || segments[0] === 'general' || segments.at(-1) === 'index') continue
+      if (page.frontmatter.draft === true) continue
+      const posts = groups.get(segments[0]) ?? []
       posts.push({
         url: page.url,
-        title: toStringOr(page.frontmatter.title, 'Untitled'),
-        description: toStringOr(page.frontmatter.description, ''),
-        date: toDateString(page.frontmatter.date),
-        cover: toStringOr(page.frontmatter.cover, '') || null
+        title: typeof page.frontmatter.title === 'string' ? page.frontmatter.title : '未命名文章',
+        description: typeof page.frontmatter.description === 'string' ? page.frontmatter.description : '',
+        date: page.frontmatter.date ? String(page.frontmatter.date) : null,
+        cover: typeof page.frontmatter.cover === 'string' ? page.frontmatter.cover : null
       })
-
-      postsByCategory.set(route.category, posts)
+      groups.set(segments[0], posts)
     }
 
-    const categoriesByLocale = Object.fromEntries(
-      localeKeys.map(locale => [locale, []])
-    ) as Record<BlogLocale, BlogCategory[]>
+    return Promise.all([...groups.entries()].map(async ([slug, posts]) => {
+      posts.sort((a, b) => timestamp(b.date) - timestamp(a.date))
+      const metadata = await readCategoryMetadata(slug)
+      if (!metadata) return null
+      return { slug, title: metadata.title ?? slug, description: metadata.description ?? '', posts }
+    })).then(categories => categories
+      .filter((category): category is BlogCategory => category !== null)
+      .sort((a, b) => a.title.localeCompare(b.title, 'zh-CN')))
+  }
+})
 
-    for (const locale of localeKeys) {
-      categoriesByLocale[locale] = await loadCategories(
-        postsByLocale[locale],
-        locale
-      )
+function timestamp(date: string | null) {
+  const value = date ? Date.parse(date) : 0
+  return Number.isFinite(value) ? value : 0
+}
+
+async function readCategoryMetadata(slug: string): Promise<{ title?: string; description?: string } | null> {
+  try {
+    const value = parse(await readFile(resolve(process.cwd(), 'docs', slug, '_category.yml'), 'utf8'))
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+    return {
+      title: typeof value.title === 'string' ? value.title : undefined,
+      description: typeof value.description === 'string' ? value.description : undefined
     }
-
-    return categoriesByLocale
+  } catch {
+    return null
   }
 }
 
-async function loadCategories(
-  postsByCategory: Map<string, BlogPost[]>,
-  locale: BlogLocale
-): Promise<BlogCategory[]> {
-  return Promise.all(
-    [...postsByCategory.entries()].map(async ([slug, posts]) => {
-      posts.sort(
-        (a, b) => getDateTimestamp(b.date) - getDateTimestamp(a.date)
-      )
-
-      const metadata = await getCategoryMetadata(slug, locale)
-
-      return {
-        slug,
-        title: metadata.title ?? slug,
-        description: metadata.description ?? '',
-        posts
-      }
-    })
-  )
-}
+export default contentLoader

@@ -1,6 +1,4 @@
 node_modules/
 .vitepress/cache/
-docs/life/_category.yml
-docs/life/local-test.md
-docs/en/life/_category.yml
-docs/en/life/local-test.md
+docs/**/_category.yml
+docs/**/*test*.md
