@@ -101,7 +101,9 @@ const blogNav = categories.length > 1
       text: '人生篇章',
       items: categories.map(category => ({ text: category.title, link: category.posts[0].link }))
     }
-  : { text: '博客', link: '/blog/' }
+  : categories.length === 1
+    ? { text: categories[0].title, link: categories[0].posts[0].link }
+    : null
 
 export default defineConfig({
   srcDir: 'docs',
@@ -123,7 +125,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: '首页', link: '/' },
-      blogNav,
+      ...(blogNav ? [blogNav] : []),
       { text: '关于 Buu', link: '/about/' }
     ],
     sidebar: sidebars,
