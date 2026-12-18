@@ -1,11 +1,16 @@
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useData } from 'vitepress'
 import { data as categories } from '../blogs.data'
 
 export function useBlogCategories() {
   const { page, frontmatter } = useData()
   const sortedCategories = computed(() => categories)
+  const now = ref(Date.now())
+  let timer: number | undefined
+  onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
+  onUnmounted(() => { if (timer !== undefined) window.clearInterval(timer) })
   const allPosts = computed(() => categories.flatMap(category => category.posts)
+    .filter(post => dateValue(post.date) <= now.value)
     .sort((a, b) => dateValue(b.date) - dateValue(a.date)))
   const recentCount = computed(() => {
     const count = Number(frontmatter.value.recentPostCount ?? 3)

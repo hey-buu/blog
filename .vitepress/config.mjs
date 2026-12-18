@@ -58,14 +58,17 @@ async function loadCategories() {
       const source = await readFile(file, 'utf8')
       const frontmatter = parse(source.match(/^---\s*\n([\s\S]*?)\n---/)?.[1] ?? '') ?? {}
       if (frontmatter.draft === true) continue
+      const timestamp = dateValue(frontmatter.date)
       posts.push({
         title: typeof frontmatter.title === 'string' ? frontmatter.title : segments.at(-1),
         link: `/${path.replace(/\.md$/, '')}`,
         date: frontmatter.date,
-        timestamp: dateValue(frontmatter.date)
+        timestamp
       })
     }
-    posts.sort((a, b) => b.timestamp - a.timestamp)
+    const visiblePosts = posts.filter(post => post.timestamp <= Date.now())
+    visiblePosts.sort((a, b) => b.timestamp - a.timestamp)
+    posts.splice(0, posts.length, ...visiblePosts)
     if (!posts.length) continue
     categories.push({
       slug: entry.name,
